@@ -1,0 +1,16 @@
+# Keep LF in the repo for everything text, so the Linux CI runner is happy.
+* text=auto eol=lf
+
+# gradlew is executed by /bin/sh on the CI runner: CRLF would break it.
+gradlew text eol=lf
+
+# Windows-only script keeps CRLF.
+gradlew.bat text eol=crlf
+
+# Binaries git must not touch.
+*.jar binary
+*.png binary
+*.jpg binary
+*.webp binary
+*.keystore binary
+*.jks binary
