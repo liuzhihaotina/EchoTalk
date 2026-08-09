@@ -70,6 +70,12 @@ data class AppSettings(
     val explainLanguage: String = "Chinese",
     val historyTurns: Int = 12,
 
+    // --- vocabulary memory ---
+    val vocabularyEnabled: Boolean = true,
+    val autoExtractVocabulary: Boolean = true,
+    val dailyReviewLimit: Int = 20,
+    val reviewReminderEnabled: Boolean = true,
+
     // --- UX ---
     val replyMode: ReplyMode = ReplyMode.BOTH,
     val autoPlayReply: Boolean = true,
@@ -167,6 +173,10 @@ class SettingsRepository(context: Context) {
             correctionsEnabled = prefs.getBoolean(K_CORRECTIONS, d.correctionsEnabled),
             explainLanguage = prefs.getString(K_EXPLAIN_LANG, d.explainLanguage)!!,
             historyTurns = prefs.getInt(K_HISTORY_TURNS, d.historyTurns),
+            vocabularyEnabled = prefs.getBoolean(K_VOCAB_ENABLED, d.vocabularyEnabled),
+            autoExtractVocabulary = prefs.getBoolean(K_AUTO_EXTRACT_VOCAB, d.autoExtractVocabulary),
+            dailyReviewLimit = prefs.getInt(K_DAILY_REVIEW_LIMIT, d.dailyReviewLimit),
+            reviewReminderEnabled = prefs.getBoolean(K_REVIEW_REMINDER, d.reviewReminderEnabled),
             replyMode = prefs.enum(K_REPLY_MODE, d.replyMode),
             autoPlayReply = prefs.getBoolean(K_AUTO_PLAY, d.autoPlayReply),
             transcribeMyVoice = prefs.getBoolean(K_TRANSCRIBE_MINE, d.transcribeMyVoice),
@@ -206,6 +216,10 @@ class SettingsRepository(context: Context) {
             putBoolean(K_CORRECTIONS, s.correctionsEnabled)
             putString(K_EXPLAIN_LANG, s.explainLanguage)
             putInt(K_HISTORY_TURNS, s.historyTurns)
+            putBoolean(K_VOCAB_ENABLED, s.vocabularyEnabled)
+            putBoolean(K_AUTO_EXTRACT_VOCAB, s.autoExtractVocabulary)
+            putInt(K_DAILY_REVIEW_LIMIT, s.dailyReviewLimit)
+            putBoolean(K_REVIEW_REMINDER, s.reviewReminderEnabled)
             putString(K_REPLY_MODE, s.replyMode.name)
             putBoolean(K_AUTO_PLAY, s.autoPlayReply)
             putBoolean(K_TRANSCRIBE_MINE, s.transcribeMyVoice)
@@ -252,6 +266,10 @@ class SettingsRepository(context: Context) {
         const val K_CORRECTIONS = "corrections"
         const val K_EXPLAIN_LANG = "explain_lang"
         const val K_HISTORY_TURNS = "history_turns"
+        const val K_VOCAB_ENABLED = "vocab_enabled"
+        const val K_AUTO_EXTRACT_VOCAB = "auto_extract_vocab"
+        const val K_DAILY_REVIEW_LIMIT = "daily_review_limit"
+        const val K_REVIEW_REMINDER = "review_reminder"
         const val K_REPLY_MODE = "reply_mode"
         const val K_AUTO_PLAY = "auto_play"
         const val K_TRANSCRIBE_MINE = "transcribe_mine"

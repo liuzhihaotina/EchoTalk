@@ -373,6 +373,41 @@ fun SettingsScreen(
             )
 
             HorizontalDivider()
+            SectionTitle("Vocabulary Learning")
+            
+            SwitchRow(
+                title = "Enable vocabulary tracking",
+                subtitle = "Track and review words from conversations",
+                checked = settings.vocabularyEnabled,
+                onCheckedChange = { onUpdate(settings.copy(vocabularyEnabled = it)) },
+            )
+            
+            if (settings.vocabularyEnabled) {
+                SwitchRow(
+                    title = "Auto-extract vocabulary",
+                    subtitle = "Automatically identify and save new words from conversations. Costs one extra request per turn.",
+                    checked = settings.autoExtractVocabulary,
+                    onCheckedChange = { onUpdate(settings.copy(autoExtractVocabulary = it)) },
+                )
+                
+                SliderRow(
+                    label = "Daily review limit (${settings.dailyReviewLimit} words)",
+                    value = settings.dailyReviewLimit.toFloat(),
+                    range = 5f..50f,
+                    steps = 8,
+                    display = { "${it.toInt()}" },
+                    onChange = { onUpdate(settings.copy(dailyReviewLimit = it.toInt())) },
+                )
+                
+                SwitchRow(
+                    title = "Review reminders",
+                    subtitle = "Get notified when words need review",
+                    checked = settings.reviewReminderEnabled,
+                    onCheckedChange = { onUpdate(settings.copy(reviewReminderEnabled = it)) },
+                )
+            }
+
+            HorizontalDivider()
             SectionTitle("Playback")
 
             SwitchRow(
