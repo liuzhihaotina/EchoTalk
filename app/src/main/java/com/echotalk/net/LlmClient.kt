@@ -33,6 +33,7 @@ data class LlmRequest(
     val wantAudioOut: Boolean = false,
     val voice: String = "Chelsie",
     val audioFormat: String = "wav",
+    val reasoningEffort: String? = null, // "low" | "medium" | "high" for o1/o3/deepseek-r1
 )
 
 data class LlmResult(
@@ -200,6 +201,7 @@ object LlmClient {
             .put("stream", stream)
 
         req.maxTokens?.let { payload.put("max_tokens", it) }
+        req.reasoningEffort?.let { payload.put("reasoning_effort", it) }
 
         if (req.wantAudioOut) {
             payload.put("modalities", JSONArray().put("text").put("audio"))

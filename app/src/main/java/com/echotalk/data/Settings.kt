@@ -76,6 +76,12 @@ data class AppSettings(
     val transcribeMyVoice: Boolean = true,
     val hideAssistantTextUntilTapped: Boolean = false,
 
+    // --- context management ---
+    val contextWindowSize: Int = 0,              // 0 = auto-detect from model
+    val autoCompressThreshold: Float = 0.8f,     // compress at 80% capacity
+    val enableAutoCompress: Boolean = true,
+    val reasoningMode: String = "normal",        // "normal" | "low" | "medium" | "high" | "extended"
+
     // --- learned at runtime, not user facing ---
     val learnedAudioIn: Boolean? = null,
     val learnedAudioOut: Boolean? = null,
@@ -165,6 +171,10 @@ class SettingsRepository(context: Context) {
             autoPlayReply = prefs.getBoolean(K_AUTO_PLAY, d.autoPlayReply),
             transcribeMyVoice = prefs.getBoolean(K_TRANSCRIBE_MINE, d.transcribeMyVoice),
             hideAssistantTextUntilTapped = prefs.getBoolean(K_HIDE_TEXT, d.hideAssistantTextUntilTapped),
+            contextWindowSize = prefs.getInt(K_CONTEXT_WINDOW, d.contextWindowSize),
+            autoCompressThreshold = prefs.getFloat(K_AUTO_COMPRESS_THRESHOLD, d.autoCompressThreshold),
+            enableAutoCompress = prefs.getBoolean(K_ENABLE_AUTO_COMPRESS, d.enableAutoCompress),
+            reasoningMode = prefs.getString(K_REASONING_MODE, d.reasoningMode)!!,
             learnedAudioIn = prefs.nullableBool(K_LEARNED_IN),
             learnedAudioOut = prefs.nullableBool(K_LEARNED_OUT),
             learnedForModel = prefs.getString(K_LEARNED_MODEL, d.learnedForModel)!!,
@@ -200,6 +210,10 @@ class SettingsRepository(context: Context) {
             putBoolean(K_AUTO_PLAY, s.autoPlayReply)
             putBoolean(K_TRANSCRIBE_MINE, s.transcribeMyVoice)
             putBoolean(K_HIDE_TEXT, s.hideAssistantTextUntilTapped)
+            putInt(K_CONTEXT_WINDOW, s.contextWindowSize)
+            putFloat(K_AUTO_COMPRESS_THRESHOLD, s.autoCompressThreshold)
+            putBoolean(K_ENABLE_AUTO_COMPRESS, s.enableAutoCompress)
+            putString(K_REASONING_MODE, s.reasoningMode)
             if (s.learnedAudioIn == null) remove(K_LEARNED_IN) else putBoolean(K_LEARNED_IN, s.learnedAudioIn)
             if (s.learnedAudioOut == null) remove(K_LEARNED_OUT) else putBoolean(K_LEARNED_OUT, s.learnedAudioOut)
             putString(K_LEARNED_MODEL, s.learnedForModel)
@@ -242,6 +256,10 @@ class SettingsRepository(context: Context) {
         const val K_AUTO_PLAY = "auto_play"
         const val K_TRANSCRIBE_MINE = "transcribe_mine"
         const val K_HIDE_TEXT = "hide_text"
+        const val K_CONTEXT_WINDOW = "context_window"
+        const val K_AUTO_COMPRESS_THRESHOLD = "auto_compress_threshold"
+        const val K_ENABLE_AUTO_COMPRESS = "enable_auto_compress"
+        const val K_REASONING_MODE = "reasoning_mode"
         const val K_LEARNED_IN = "learned_in"
         const val K_LEARNED_OUT = "learned_out"
         const val K_LEARNED_MODEL = "learned_model"

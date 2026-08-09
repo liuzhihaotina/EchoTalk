@@ -9,6 +9,10 @@ import com.echotalk.audio.DeviceAsr
 import com.echotalk.audio.DeviceTts
 import com.echotalk.audio.WavRecorder
 import com.echotalk.audio.ensurePlayableAudio
+import com.echotalk.context.ContextManager
+import com.echotalk.context.ModelCapability
+import com.echotalk.context.ReasoningMode
+import com.echotalk.context.SessionManager
 import com.echotalk.data.*
 import com.echotalk.net.*
 import com.echotalk.prompt.buildCorrectionPrompt
@@ -30,6 +34,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settingsRepo = SettingsRepository(app)
     val settings: StateFlow<AppSettings> = settingsRepo.settings
+
+    private val contextManager = ContextManager()
+    private val sessionManager = SessionManager(app)
+
+    // Current session ID
+    private val _currentSessionId = MutableStateFlow(java.util.UUID.randomUUID().toString())
+    val currentSessionId: StateFlow<String> = _currentSessionId.asStateFlow()
 
     val audioPlayer = AudioPlayer(app)
     private val recorder = WavRecorder()
@@ -57,6 +68,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _streamingText = MutableStateFlow("")
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
+    private val _tokenUsage = MutableStateFlow(TokenUsage())
+    val tokenUsage: StateFlow<TokenUsage> = _tokenUsage.asStateFlow()
+
+    private val _availableSessions = MutableStateFlow<List<ConversationSession>>(emptyList())
+    val availableSessions: StateFlow<List<ConversationSession>> = _availableSessions.asStateFlow()
+
     /** Human-readable summary of the active pipeline, shown in the UI. */
     val pipelineLabel: StateFlow<String> = settings
         .map { s ->
@@ -71,6 +88,30 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
 
+    init {
+        // Load sessions on startup
+        viewModelScope.launch {
+            refreshSessions()
+        }
+        
+        // Auto-save every 30 seconds when there are messages
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(30_000)
+                if (_messages.value.isNotEmpty()) {
+                    autoSaveCurrentSession()
+                }
+            }
+        }
+        
+        // Update token count whenever messages change
+        viewModelScope.launch {
+            _messages.collect { messages ->
+                updateTokenUsage(messages)
+            }
+        }
+    }
+
     fun voiceInputMode(): VoiceInputMode {
         val s = settings.value
         val needsWav = s.resolvedCapability().takesAudioIn || s.asrProvider == AsrProvider.SERVER
@@ -83,6 +124,121 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = settingsRepo.update(transform)
+
+    // ---------------- context management ----------------
+
+    private fun updateTokenUsage(messages: List<ChatMessage>) {
+        val s = settings.value
+        val modelCapability = ModelCapability.detect(s.modelId)
+        val maxTokens = if (s.contextWindowSize > 0) s.contextWindowSize else modelCapability.maxContextTokens
+        
+        val systemPromptTokens = contextManager.estimateSystemPromptTokens(
+            buildSystemPrompt(s.level, s.scenario, s.persona, s.explainLanguage)
+        )
+        val historyTokens = contextManager.countHistoryTokens(messages)
+        val totalTokens = systemPromptTokens + historyTokens
+        
+        val usagePercent = if (maxTokens > 0) (totalTokens.toFloat() / maxTokens) else 0f
+        
+        _tokenUsage.value = TokenUsage(
+            currentTokens = totalTokens,
+            maxTokens = maxTokens,
+            usagePercent = usagePercent,
+            messageCount = messages.size,
+            systemPromptTokens = systemPromptTokens,
+            historyTokens = historyTokens,
+        )
+        
+        // Auto-compress if threshold exceeded
+        if (s.enableAutoCompress && usagePercent >= s.autoCompressThreshold) {
+            viewModelScope.launch {
+                compressContext()
+            }
+        }
+    }
+
+    suspend fun compressContext() {
+        val s = settings.value
+        val modelCapability = ModelCapability.detect(s.modelId)
+        val maxTokens = if (s.contextWindowSize > 0) s.contextWindowSize else modelCapability.maxContextTokens
+        
+        // Target 50% usage after compression
+        val targetTokens = (maxTokens * 0.5).toInt()
+        
+        val compressed = contextManager.compressHistory(_messages.value, targetTokens)
+        _messages.value = compressed
+        
+        _status.value = "Context compressed to ${compressed.size} messages"
+        kotlinx.coroutines.delay(2000)
+        _status.value = null
+    }
+
+    fun getModelCapability(): ModelCapability {
+        return ModelCapability.detect(settings.value.modelId)
+    }
+
+    fun getAvailableReasoningModes(): List<ReasoningMode> {
+        return getModelCapability().supportedReasoningModes
+    }
+
+    fun getCurrentReasoningMode(): ReasoningMode {
+        return ReasoningMode.values().firstOrNull { 
+            it.apiValue == settings.value.reasoningMode || it.name.lowercase() == settings.value.reasoningMode.lowercase()
+        } ?: ReasoningMode.NORMAL
+    }
+
+    // ---------------- session management ----------------
+
+    suspend fun refreshSessions() {
+        _availableSessions.value = sessionManager.listSessions()
+    }
+
+    suspend fun saveCurrentSession(title: String) {
+        sessionManager.saveSession(_currentSessionId.value, title, _messages.value)
+        refreshSessions()
+    }
+
+    private suspend fun autoSaveCurrentSession() {
+        if (_messages.value.isEmpty()) return
+        try {
+            sessionManager.autoSave(_currentSessionId.value, _messages.value)
+            refreshSessions()
+        } catch (e: Exception) {
+            Log.w(TAG, "Auto-save failed", e)
+        }
+    }
+
+    suspend fun loadSession(sessionId: String) {
+        try {
+            val messages = sessionManager.loadSessionMessages(sessionId)
+            _currentSessionId.value = sessionId
+            _messages.value = messages
+            _error.value = null
+            _streamingText.value = ""
+            _status.value = null
+            audioPlayer.stop()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load session", e)
+            _error.value = "Failed to load session: ${e.message}"
+        }
+    }
+
+    suspend fun deleteSession(sessionId: String) {
+        try {
+            sessionManager.deleteSession(sessionId)
+            refreshSessions()
+            if (_currentSessionId.value == sessionId) {
+                newConversation()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete session", e)
+            _error.value = "Failed to delete session: ${e.message}"
+        }
+    }
+
+    fun generateSessionTitle(): String {
+        return sessionManager.generateTitle(_messages.value)
+    }
 
     // ---------------- text input ----------------
 
@@ -251,6 +407,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     wantAudioOut = wantAudio,
                     voice = s.modelVoice,
                     audioFormat = "wav",
+                    reasoningEffort = getCurrentReasoningMode().apiValue,
                 )
 
                 val result = callWithFallbacks(req, s, wantAudio, userAudio != null, userMsg)
@@ -449,6 +606,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     fun newConversation() {
         audioPlayer.stop()
+        _currentSessionId.value = java.util.UUID.randomUUID().toString()
         _messages.value = emptyList()
         _error.value = null
         _streamingText.value = ""
