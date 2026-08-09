@@ -1,7 +1,9 @@
 package com.echotalk.ui
 
+import android.Manifest
 import android.app.Application
 import android.util.Log
+import androidx.annotation.RequiresPermission
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.echotalk.audio.AudioPlayer
@@ -14,6 +16,10 @@ import com.echotalk.context.ModelCapability
 import com.echotalk.context.ReasoningMode
 import com.echotalk.context.SessionManager
 import com.echotalk.data.*
+import com.echotalk.memory.VocabularyManager
+import com.echotalk.memory.VocabularyItem
+import com.echotalk.memory.VocabularyStats
+import com.echotalk.memory.StorageInfo
 import com.echotalk.net.*
 import com.echotalk.prompt.buildCorrectionPrompt
 import com.echotalk.prompt.buildSystemPrompt
@@ -37,6 +43,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     private val contextManager = ContextManager()
     private val sessionManager = SessionManager(app)
+    val vocabularyManager = VocabularyManager(app)
 
     // Current session ID
     private val _currentSessionId = MutableStateFlow(java.util.UUID.randomUUID().toString())
@@ -92,6 +99,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // Load sessions on startup
         viewModelScope.launch {
             refreshSessions()
+        }
+        
+        // Load vocabulary on startup
+        viewModelScope.launch {
+            vocabularyManager.load()
         }
         
         // Auto-save every 30 seconds when there are messages
@@ -251,6 +263,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- voice input ----------------
 
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     fun onMicPress() {
         if (_thinking.value || _recording.value) return
         when (voiceInputMode()) {
@@ -264,6 +277,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         if (voiceInputMode() == VoiceInputMode.HOLD_TO_RECORD) stopRecording()
     }
 
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     private fun startRecording() {
         try {
             recorder.start()
@@ -442,6 +456,11 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 if (s.correctionsEnabled && textForCoach.isNotBlank()) {
                     launchCorrection(userMsg.id, textForCoach, s)
                 }
+                
+                // Extract vocabulary from the conversation
+                if (s.vocabularyEnabled && s.autoExtractVocabulary) {
+                    extractVocabulary(userMsg.text, reply.text)
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "runTurn", e)
                 _error.value = friendlyError(e)
@@ -592,6 +611,83 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "correction failed", e)
+            }
+        }
+    }
+    
+    /** Extract vocabulary from conversation and add to learning list. */
+    private fun extractVocabulary(userText: String, assistantText: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val s = settings.value
+                // Ask LLM to identify new vocabulary words for the user's level
+                val prompt = """
+                    Analyze this conversation and extract 1-3 key vocabulary words or phrases that a ${s.level.name.lowercase()} English learner should learn.
+                    
+                    User said: "$userText"
+                    Assistant said: "$assistantText"
+                    
+                    For each word, provide:
+                    1. The word/phrase
+                    2. ${s.explainLanguage} translation
+                    3. Simple English definition
+                    4. An example sentence
+                    
+                    Format as JSON array:
+                    [{"word": "...", "translation": "...", "definition": "...", "example": "..."}]
+                    
+                    Only include words that are:
+                    - Appropriate for ${s.level.name.lowercase()} level
+                    - Useful and practical
+                    - New or challenging (not basic words like "the", "is", "and")
+                    
+                    If there are no suitable words to learn, return an empty array [].
+                """.trimIndent()
+                
+                val result = LlmClient.complete(
+                    LlmRequest(
+                        baseUrl = s.baseUrl,
+                        apiKey = s.apiKey,
+                        model = s.modelId,
+                        messages = listOf(LlmMessage("user", prompt)),
+                        temperature = 0.3f,
+                        maxTokens = 500,
+                    )
+                )
+                
+                val jsonText = result.displayText.trim()
+                // Extract JSON array from response (might be wrapped in markdown code blocks)
+                val json = if (jsonText.contains("```")) {
+                    jsonText.substringAfter("```json").substringAfter("```").substringBefore("```").trim()
+                } else {
+                    jsonText
+                }
+                
+                // Parse and add words (simple manual parsing to avoid adding kotlinx.serialization complexity)
+                if (json.startsWith("[") && json.contains("word")) {
+                    // Extract each word entry
+                    val entries = json.split("},")
+                    for (entry in entries) {
+                        val word = entry.substringAfter("\"word\":").substringAfter("\"").substringBefore("\"")
+                        val translation = entry.substringAfter("\"translation\":").substringAfter("\"").substringBefore("\"")
+                        val definition = entry.substringAfter("\"definition\":").substringAfter("\"").substringBefore("\"")
+                        val example = entry.substringAfter("\"example\":").substringAfter("\"").substringBefore("\"")
+                        
+                        if (word.isNotBlank() && word.length > 1) {
+                            vocabularyManager.addWord(
+                                word = word,
+                                translation = translation,
+                                definition = definition,
+                                example = example,
+                                sessionId = _currentSessionId.value,
+                                contextSentence = userText.take(200)
+                            )
+                            Log.i(TAG, "Added vocabulary: $word")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Vocabulary extraction failed", e)
             }
         }
     }

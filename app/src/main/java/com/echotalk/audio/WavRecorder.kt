@@ -1,8 +1,10 @@
 package com.echotalk.audio
 
+import android.Manifest
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import androidx.annotation.RequiresPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +28,7 @@ class WavRecorder {
     private var worker: Thread? = null
     private val buffer = ByteArrayOutputStream()
 
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     fun start() {
         if (recording) return
         buffer.reset()

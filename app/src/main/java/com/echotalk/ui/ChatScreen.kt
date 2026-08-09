@@ -1,5 +1,6 @@
 package com.echotalk.ui
 
+import android.annotation.SuppressLint
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TipsAndUpdates
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.Book
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -77,6 +79,7 @@ fun ChatScreen(
     
     var showTokenDetails by remember { mutableStateOf(false) }
     var showSessionManager by remember { mutableStateOf(false) }
+    var showVocabulary by remember { mutableStateOf(false) }
     
     val availableReasoningModes = remember(settings.modelId) { vm.getAvailableReasoningModes() }
     val currentReasoningMode = vm.getCurrentReasoningMode()
@@ -115,6 +118,9 @@ fun ChatScreen(
                     }
                     IconButton(onClick = { showSessionManager = true }) {
                         Icon(Icons.Default.History, "Sessions")
+                    }
+                    IconButton(onClick = { showVocabulary = true }) {
+                        Icon(Icons.Default.Book, "Vocabulary")
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, "Settings")
@@ -217,7 +223,7 @@ fun ChatScreen(
                         vm.sendMessage(textInput)
                         textInput = ""
                     },
-                    onMicPress = {
+                    onMicPress = @SuppressLint("MissingPermission") {
                         if (micPermissionGranted) vm.onMicPress() else onRequestMicPermission()
                     },
                     onMicRelease = { vm.onMicRelease() },
@@ -271,6 +277,27 @@ fun ChatScreen(
                 },
                 onDismiss = { showSessionManager = false },
             )
+        }
+        
+        // Vocabulary management
+        if (showVocabulary) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { showVocabulary = false },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    VocabularyNavigator(
+                        vm = vm,
+                        onDismiss = { showVocabulary = false }
+                    )
+                }
+            }
         }
     }
 }
