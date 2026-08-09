@@ -40,6 +40,10 @@ data class AppSettings(
     val capability: AudioCapability = AudioCapability.AUTO,
     val temperature: Float = 0.7f,
 
+    // --- imported endpoints (for flexible switching) ---
+    val savedPresets: String = "",  // JSON array of ConfigPreset
+    val lastImportText: String = "",  // Last pasted content for editing
+
     // --- native audio out (model's own voice) ---
     val modelVoice: String = "Chelsie",
     /**
@@ -155,6 +159,8 @@ class SettingsRepository(context: Context) {
             modelId = prefs.getString(K_MODEL_ID, d.modelId)!!,
             capability = prefs.enum(K_CAPABILITY, d.capability),
             temperature = prefs.getFloat(K_TEMPERATURE, d.temperature),
+            savedPresets = prefs.getString(K_SAVED_PRESETS, d.savedPresets)!!,
+            lastImportText = prefs.getString(K_LAST_IMPORT_TEXT, d.lastImportText)!!,
             modelVoice = prefs.getString(K_MODEL_VOICE, d.modelVoice)!!,
             modelPcmSampleRate = prefs.getInt(K_MODEL_PCM_RATE, d.modelPcmSampleRate),
             asrProvider = prefs.enum(K_ASR_PROVIDER, d.asrProvider),
@@ -198,6 +204,8 @@ class SettingsRepository(context: Context) {
             putString(K_MODEL_ID, s.modelId)
             putString(K_CAPABILITY, s.capability.name)
             putFloat(K_TEMPERATURE, s.temperature)
+            putString(K_SAVED_PRESETS, s.savedPresets)
+            putString(K_LAST_IMPORT_TEXT, s.lastImportText)
             putString(K_MODEL_VOICE, s.modelVoice)
             putInt(K_MODEL_PCM_RATE, s.modelPcmSampleRate)
             putString(K_ASR_PROVIDER, s.asrProvider.name)
@@ -248,6 +256,8 @@ class SettingsRepository(context: Context) {
         const val K_MODEL_ID = "model_id"
         const val K_CAPABILITY = "capability"
         const val K_TEMPERATURE = "temperature"
+        const val K_SAVED_PRESETS = "saved_presets"
+        const val K_LAST_IMPORT_TEXT = "last_import_text"
         const val K_MODEL_VOICE = "model_voice"
         const val K_MODEL_PCM_RATE = "model_pcm_rate"
         const val K_ASR_PROVIDER = "asr_provider"

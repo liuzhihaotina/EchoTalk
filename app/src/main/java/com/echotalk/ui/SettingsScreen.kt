@@ -36,6 +36,7 @@ fun SettingsScreen(
     var fetchError by remember { mutableStateOf<String?>(null) }
     var fetchNote by remember { mutableStateOf<String?>(null) }
     var showKey by remember { mutableStateOf(false) }
+    var showBatchImport by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -73,23 +74,74 @@ fun SettingsScreen(
             }
 
             SectionTitle("Model endpoint")
-
-            AssistChip(
-                onClick = {
-                    onUpdate(
-                        settings.copy(
-                            baseUrl = "https://api.siliconflow.cn/v1",
-                            modelId = "Qwen/Qwen2.5-Omni-7B",
-                            capability = AudioCapability.AUTO,
-                            asrModel = "FunAudioLLM/SenseVoiceSmall",
-                            ttsModel = "FunAudioLLM/CosyVoice2-0.5B",
-                            ttsVoice = "FunAudioLLM/CosyVoice2-0.5B:alex",
-                            modelVoice = "Chelsie",
+            
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AssistChip(
+                    onClick = {
+                        onUpdate(
+                            settings.copy(
+                                baseUrl = "https://api.siliconflow.cn/v1",
+                                modelId = "Qwen/Qwen2.5-Omni-7B",
+                                capability = AudioCapability.AUTO,
+                                asrModel = "FunAudioLLM/SenseVoiceSmall",
+                                ttsModel = "FunAudioLLM/CosyVoice2-0.5B",
+                                ttsVoice = "FunAudioLLM/CosyVoice2-0.5B:alex",
+                                modelVoice = "Chelsie",
+                            )
                         )
-                    )
-                },
-                label = { Text("Use SiliconFlow defaults") },
-            )
+                    },
+                    label = { Text("硅基流动默认") },
+                )
+                
+                AssistChip(
+                    onClick = { showBatchImport = true },
+                    label = { Text("批量导入") },
+                )
+            }
+            
+            // Show saved presets for quick switching
+            val savedPresets = remember(settings.savedPresets) {
+                ConfigPreset.listFromJson(settings.savedPresets)
+            }
+            if (savedPresets.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "已保存的配置方案 (点击切换)",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        savedPresets.forEach { preset ->
+                            val isCurrent = settings.baseUrl.trimEnd('/') == preset.endpoint.baseUrl.trimEnd('/') &&
+                                          settings.apiKey == preset.endpoint.apiKey &&
+                                          settings.modelId == preset.modelId &&
+                                          settings.capability == preset.capability
+                            FilterChip(
+                                selected = isCurrent,
+                                onClick = {
+                                    if (!isCurrent) {
+                                        onUpdate(settings.applyingPreset(preset))
+                                    }
+                                },
+                                label = { Text(preset.name) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "点击『批量导入』可添加新配置或重新选择模型",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = settings.baseUrl,
@@ -439,6 +491,18 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+    
+    // Batch import dialog
+    if (showBatchImport) {
+        BatchImportDialog(
+            currentSettings = settings,
+            onDismiss = { showBatchImport = false },
+            onApply = { selection, endpoints, presetName, importText ->
+                onUpdate(settings.applying(selection, endpoints, presetName, importText))
+                showBatchImport = false
+            },
+        )
     }
 }
 
