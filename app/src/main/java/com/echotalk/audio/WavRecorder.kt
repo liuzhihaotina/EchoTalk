@@ -101,7 +101,9 @@ class WavRecorder {
         const val SAMPLE_RATE = 16000
         private const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
-        private const val SOURCE = MediaRecorder.AudioSource.VOICE_RECOGNITION
+        // Changed from VOICE_RECOGNITION to MIC for better sensitivity.
+        // VOICE_RECOGNITION applies AGC/noise suppression that can make recordings too quiet.
+        private const val SOURCE = MediaRecorder.AudioSource.MIC
     }
 }
 

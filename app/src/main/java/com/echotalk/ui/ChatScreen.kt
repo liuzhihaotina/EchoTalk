@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
@@ -28,9 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowInsetsCompat
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import com.echotalk.data.ChatMessage
 import com.echotalk.data.MessageRole
 import com.echotalk.data.ReplyMode
@@ -67,6 +75,7 @@ fun ChatScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
                 title = {
@@ -95,7 +104,11 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .imePadding()
+            ) {
                 if (settings.scenario.isNotBlank() && settings.scenario != "Free talk") {
                     ScenarioBar(settings.scenario)
                 }
@@ -161,6 +174,14 @@ fun ChatScreen(
                     }
                 }
 
+                if (recording) {
+                    RecordingBar(
+                        amplitude = amplitude,
+                        holdToTalk = vm.voiceInputMode() == VoiceInputMode.HOLD_TO_RECORD,
+                        onCancel = { vm.cancelRecording() },
+                    )
+                }
+
                 InputBar(
                     text = textInput,
                     onTextChange = { textInput = it },
@@ -176,14 +197,6 @@ fun ChatScreen(
                         if (micPermissionGranted) vm.onMicPress() else onRequestMicPermission()
                     },
                     onMicRelease = { vm.onMicRelease() },
-                )
-            }
-
-            if (recording) {
-                RecordingOverlay(
-                    amplitude = amplitude,
-                    holdToTalk = vm.voiceInputMode() == VoiceInputMode.HOLD_TO_RECORD,
-                    onCancel = { vm.cancelRecording() },
                 )
             }
         }
@@ -258,40 +271,47 @@ private fun InputBar(
 ) {
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReplyMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = replyMode == mode,
-                        onClick = { onReplyModeChange(mode) },
-                        label = {
-                            Text(
-                                when (mode) {
-                                    ReplyMode.TEXT -> "Text"
-                                    ReplyMode.VOICE -> "Voice"
-                                    ReplyMode.BOTH -> "Both"
-                                }
-                            )
-                        },
-                    )
+            if (!recording) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ReplyMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = replyMode == mode,
+                            onClick = { onReplyModeChange(mode) },
+                            label = {
+                                Text(
+                                    when (mode) {
+                                        ReplyMode.TEXT -> "Text"
+                                        ReplyMode.VOICE -> "Voice"
+                                        ReplyMode.BOTH -> "Both"
+                                    }
+                                )
+                            },
+                        )
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(8.dp))
+            }
 
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    placeholder = { Text("Type, or hold the mic to speak") },
-                    modifier = Modifier.weight(1f),
-                    enabled = enabled,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(24.dp),
-                )
+                if (!recording) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        placeholder = { Text("Type, or hold the mic to speak") },
+                        modifier = Modifier.weight(1f),
+                        enabled = enabled,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(24.dp),
+                    )
+                } else {
+                    // Empty spacer to push mic button to the right during recording
+                    Spacer(Modifier.weight(1f))
+                }
 
                 if (text.isNotBlank()) {
                     FilledIconButton(
@@ -312,13 +332,15 @@ private fun InputBar(
                                 if (recording) MaterialTheme.colorScheme.error
                                 else MaterialTheme.colorScheme.primary
                             )
-                            .pointerInput(enabled) {
+                            .pointerInput(Unit) {
                                 detectTapGestures(
                                     onPress = {
                                         if (!enabled) return@detectTapGestures
                                         onMicPress()
-                                        tryAwaitRelease()
-                                        onMicRelease()
+                                        // Wait for the user to release, regardless of enabled state,
+                                        // so we can properly stop recording when they lift their finger.
+                                        val released = tryAwaitRelease()
+                                        if (released) onMicRelease()
                                     }
                                 )
                             },
@@ -328,6 +350,75 @@ private fun InputBar(
                             Icons.Default.Mic,
                             "Hold to speak",
                             tint = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordingBar(
+    amplitude: Float,
+    holdToTalk: Boolean,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        tonalElevation = 3.dp,
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    val pulse by animateFloatAsState(
+                        targetValue = 1f + amplitude.coerceIn(0f, 0.3f),
+                        label = "pulse"
+                    )
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .scale(pulse),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Listening…",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { amplitude.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = MaterialTheme.colorScheme.error,
+                            trackColor = MaterialTheme.colorScheme.error.copy(alpha = 0.3f),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            if (holdToTalk) "Release to send" else "Stops automatically when you pause",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.8f),
+                        )
+                    }
+                }
+                if (holdToTalk) {
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = onCancel) {
+                        Text(
+                            "Cancel",
+                            color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                     }
                 }
