@@ -67,7 +67,6 @@ fun ChatScreen(
     val status by vm.status.collectAsState()
     val amplitude by vm.recordingAmplitude.collectAsState()
     val playingId by vm.audioPlayer.playingId.collectAsState()
-    val pipeline by vm.pipelineLabel.collectAsState()
     val tokenUsage by vm.tokenUsage.collectAsState()
     val sessions by vm.availableSessions.collectAsState()
 
@@ -91,16 +90,7 @@ fun ChatScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = {
-                    Column {
-                        Text("EchoTalk")
-                        Text(
-                            pipeline,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
+                title = {},
                 actions = {
                     // Token usage indicator — always clickable to view details & compress
                     TokenUsageIndicator(
