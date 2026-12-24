@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Downloaded update APKs staged by UpdateChecker before handing them
+         to the system package installer via FileProvider. Kept under
+         filesDir/updates/ (not cacheDir) so the OS doesn't evict the file
+         while the user is in system settings granting "install unknown
+         apps". -->
+    <files-path name="updates" path="updates/" />
+</paths>

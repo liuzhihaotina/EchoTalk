@@ -66,6 +66,13 @@
 - **存储优化**：数据存放在外部缓存目录，支持自动备份
 - 详见 `VOCABULARY_MODULE.md`
 
+### 自动更新
+- **自动检查**：启动时静默检查 GitHub Releases（每 24 小时最多一次），发现新版本弹窗提示
+- **一键更新**：显示更新日志，下载 APK（带进度条），直接拉起系统安装器
+- **权限引导**：未授权「安装未知应用」时引导到系统设置，授权返回后自动继续安装
+- **手动检查**：设置页 → About → Check for updates
+- 设置中可关闭自动检查（Auto check for updates）
+
 ---
 
 ## 怎么编译
@@ -161,6 +168,9 @@ app/src/main/java/com/echotalk/
 │   ├── VocabularyManager.kt     词汇数据库，CRUD 操作
 │   ├── VocabularyItem.kt        单词数据模型
 │   └── ForgettingCurve.kt       SuperMemo 2 算法实现
+├── update/
+│   ├── UpdateChecker.kt         检查 GitHub Releases、下载 APK、拉起安装器
+│   └── PendingUpdateStore.kt    待安装 APK 的持久化与校验
 ├── prompt/
 │   └── PromptBuilder.kt         system prompt、批改 prompt、场景列表
 └── ui/
@@ -170,6 +180,7 @@ app/src/main/java/com/echotalk/
     ├── BatchImportDialog.kt     批量导入对话框
     ├── ContextUI.kt             Token 监控和压缩 UI
     ├── SessionUI.kt             会话管理 UI
+    ├── UpdateUI.kt              更新状态与更新弹窗
     ├── VocabularyScreen.kt      词汇列表和统计
     ├── VocabularyReviewScreen.kt 复习界面
     ├── VocabularyNavigator.kt   词汇模块导航

@@ -1,5 +1,7 @@
 package com.echotalk.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -12,14 +14,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.echotalk.BuildConfig
 import com.echotalk.data.*
 import com.echotalk.net.LlmClient
 import com.echotalk.prompt.SCENARIOS
+import com.echotalk.update.UpdateChecker
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,8 +34,10 @@ fun SettingsScreen(
     onUpdate: (AppSettings) -> Unit,
     canGoBack: Boolean,
     onBack: () -> Unit,
+    updateState: UpdateUiState,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var fetching by remember { mutableStateOf(false) }
     var fetchError by remember { mutableStateOf<String?>(null) }
@@ -482,6 +489,62 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            HorizontalDivider()
+            SectionTitle("About")
+
+            Text(
+                "EchoTalk v${BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+
+            SwitchRow(
+                title = "Auto check for updates",
+                subtitle = "Check GitHub releases at startup (at most once a day).",
+                checked = settings.autoCheckUpdates,
+                onCheckedChange = { onUpdate(settings.copy(autoCheckUpdates = it)) },
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = { updateState.checkNow() },
+                    enabled = !updateState.checking,
+                ) {
+                    if (updateState.checking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text("Check for updates")
+                }
+            }
+
+            updateState.statusMessage?.let { msg ->
+                Text(
+                    msg,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (updateState.showReleasesLink) {
+                TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(UpdateChecker.RELEASES_URL))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }) {
+                    Text("Open GitHub releases")
+                }
+            }
 
             if (canGoBack) {
                 Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
