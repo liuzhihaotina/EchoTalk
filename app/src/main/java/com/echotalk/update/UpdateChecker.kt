@@ -11,6 +11,7 @@ import com.echotalk.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -97,6 +98,19 @@ object UpdateChecker {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    /**
+     * Download client pinned to HTTP/1.1. On some networks (notably mainland
+     * China without a proxy) the HTTP/2 setup to github.com / release-assets
+     * hosts gets cut mid-handshake, surfacing as
+     * "Required SETTINGS preface not received". HTTP/1.1 is unaffected.
+     */
+    private val downloadClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .retryOnConnectionFailure(true)
         .build()
 
     // ------------------------------------------------------------------ check
@@ -261,62 +275,78 @@ object UpdateChecker {
         versionName: String? = null,
         onProgress: (Float) -> Unit = {},
     ): DownloadResult = withContext(Dispatchers.IO) {
-        try {
-            val dir = File(context.applicationContext.filesDir, UPDATES_DIR).apply { mkdirs() }
-            val safeVersion = versionName
-                ?.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                ?.takeIf { it.isNotEmpty() }
-            val outFile = File(dir, safeVersion?.let { "echotalk-$it.apk" } ?: FALLBACK_APK_NAME)
-            if (outFile.exists()) outFile.delete()
+        val dir = File(context.applicationContext.filesDir, UPDATES_DIR).apply { mkdirs() }
+        val safeVersion = versionName
+            ?.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            ?.takeIf { it.isNotEmpty() }
+        val outFile = File(dir, safeVersion?.let { "echotalk-$it.apk" } ?: FALLBACK_APK_NAME)
 
-            val request = Request.Builder().url(url).build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@withContext DownloadResult.Error("HTTP ${response.code}")
-                }
-                val body = response.body ?: return@withContext DownloadResult.Error("Empty response")
-                val total = body.contentLength()
-                var totalRead = 0L
-                var lastPct = -1
-                body.byteStream().use { input ->
-                    outFile.outputStream().use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            val n = input.read(buf)
-                            if (n <= 0) break
-                            output.write(buf, 0, n)
-                            totalRead += n
-                            if (total > 0) {
-                                val pct = ((totalRead * 100) / total).toInt()
-                                if (pct != lastPct) {
-                                    lastPct = pct
-                                    onProgress(pct / 100f)
+        var lastError: String? = null
+        repeat(3) { attempt ->
+            try {
+                if (outFile.exists()) outFile.delete()
+                val request = Request.Builder().url(url).build()
+                downloadClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        // An HTTP status (404, 403, ...) won't fix itself on retry.
+                        return@withContext DownloadResult.Error("HTTP ${response.code}")
+                    }
+                    val body = response.body ?: return@withContext DownloadResult.Error("Empty response")
+                    val total = body.contentLength()
+                    var totalRead = 0L
+                    var lastPct = -1
+                    body.byteStream().use { input ->
+                        outFile.outputStream().use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                output.write(buf, 0, n)
+                                totalRead += n
+                                if (total > 0) {
+                                    val pct = ((totalRead * 100) / total).toInt()
+                                    if (pct != lastPct) {
+                                        lastPct = pct
+                                        onProgress(pct / 100f)
+                                    }
                                 }
                             }
                         }
                     }
+                    if (total > 0 && totalRead < total) {
+                        throw IOException("Download incomplete ($totalRead/$total bytes)")
+                    }
                 }
-            }
-            Log.i(TAG, "downloaded ${outFile.length()} bytes to ${outFile.absolutePath}")
+                Log.i(TAG, "downloaded ${outFile.length()} bytes to ${outFile.absolutePath}")
 
-            val sha = runCatching { PendingUpdateStore.sha256(outFile) }.getOrNull()
-            if (versionName != null) {
-                PendingUpdateStore.save(
-                    context,
-                    PendingUpdateStore.PendingUpdate(
-                        targetVersionName = versionName,
-                        apkPath = outFile.absolutePath,
-                        apkSize = outFile.length(),
-                        sha256 = sha,
-                        downloadedAtMs = System.currentTimeMillis(),
-                    ),
-                )
+                val sha = runCatching { PendingUpdateStore.sha256(outFile) }.getOrNull()
+                if (versionName != null) {
+                    PendingUpdateStore.save(
+                        context,
+                        PendingUpdateStore.PendingUpdate(
+                            targetVersionName = versionName,
+                            apkPath = outFile.absolutePath,
+                            apkSize = outFile.length(),
+                            sha256 = sha,
+                            downloadedAtMs = System.currentTimeMillis(),
+                        ),
+                    )
+                }
+                return@withContext DownloadResult.Success(outFile)
+            } catch (e: IOException) {
+                // Connection reset / SETTINGS preface dropped / timeout: retry.
+                lastError = e.message ?: e.javaClass.simpleName
+                Log.w(TAG, "download attempt ${attempt + 1} failed: $lastError")
+                if (attempt < 2) {
+                    Thread.sleep(1000L * (attempt + 1))
+                    onProgress(0f)
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "download failed: ${e.javaClass.simpleName}: ${e.message}")
+                return@withContext DownloadResult.Error(e.message ?: e.javaClass.simpleName)
             }
-            DownloadResult.Success(outFile)
-        } catch (e: Exception) {
-            Log.e(TAG, "download failed: ${e.javaClass.simpleName}: ${e.message}")
-            DownloadResult.Error(e.message ?: e.javaClass.simpleName)
         }
+        DownloadResult.Error(lastError ?: "Download failed")
     }
 
     // ------------------------------------------------------------------ install

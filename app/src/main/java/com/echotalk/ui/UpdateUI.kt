@@ -212,7 +212,7 @@ fun UpdateDialogHost(state: UpdateUiState) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = update.changelog,
+                        text = update.changelog.replace("**", ""),
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .fillMaxWidth()
