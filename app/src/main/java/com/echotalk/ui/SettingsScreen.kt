@@ -355,6 +355,14 @@ fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                SliderRow(
+                    label = "Pause tolerance (wait for silence before replying)",
+                    value = settings.vadSilenceMs.toFloat(),
+                    range = 500f..5000f,
+                    steps = 17,
+                    display = { String.format("%.1fs", it / 1000f) },
+                    onChange = { onUpdate(settings.copy(vadSilenceMs = it.toInt())) },
+                )
             }
 
             HorizontalDivider()

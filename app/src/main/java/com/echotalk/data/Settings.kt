@@ -79,6 +79,10 @@ data class AppSettings(
     // --- updates ---
     val autoCheckUpdates: Boolean = true,
 
+    // --- realtime voice ---
+    /** How long the user must stay silent before the server treats the turn as finished. */
+    val vadSilenceMs: Int = 2500,
+
     // --- learned at runtime, not user facing ---
     val learnedAudioIn: Boolean? = null,
     val learnedAudioOut: Boolean? = null,
@@ -181,6 +185,7 @@ class SettingsRepository(context: Context) {
             transcribeMyVoice = prefs.getBoolean(K_TRANSCRIBE_MINE, d.transcribeMyVoice),
             hideAssistantTextUntilTapped = prefs.getBoolean(K_HIDE_TEXT, d.hideAssistantTextUntilTapped),
             autoCheckUpdates = prefs.getBoolean(K_AUTO_CHECK_UPDATES, d.autoCheckUpdates),
+            vadSilenceMs = prefs.getInt(K_VAD_SILENCE_MS, d.vadSilenceMs),
             learnedAudioIn = prefs.nullableBool(K_LEARNED_IN),
             learnedAudioOut = prefs.nullableBool(K_LEARNED_OUT),
             learnedForModel = prefs.getString(K_LEARNED_MODEL, d.learnedForModel)!!,
@@ -217,6 +222,7 @@ class SettingsRepository(context: Context) {
             putBoolean(K_TRANSCRIBE_MINE, s.transcribeMyVoice)
             putBoolean(K_HIDE_TEXT, s.hideAssistantTextUntilTapped)
             putBoolean(K_AUTO_CHECK_UPDATES, s.autoCheckUpdates)
+            putInt(K_VAD_SILENCE_MS, s.vadSilenceMs)
             if (s.learnedAudioIn == null) remove(K_LEARNED_IN) else putBoolean(K_LEARNED_IN, s.learnedAudioIn)
             if (s.learnedAudioOut == null) remove(K_LEARNED_OUT) else putBoolean(K_LEARNED_OUT, s.learnedAudioOut)
             putString(K_LEARNED_MODEL, s.learnedForModel)
@@ -260,6 +266,7 @@ class SettingsRepository(context: Context) {
         const val K_TRANSCRIBE_MINE = "transcribe_mine"
         const val K_HIDE_TEXT = "hide_text"
         const val K_AUTO_CHECK_UPDATES = "auto_check_updates"
+        const val K_VAD_SILENCE_MS = "vad_silence_ms"
         const val K_LEARNED_IN = "learned_in"
         const val K_LEARNED_OUT = "learned_out"
         const val K_LEARNED_MODEL = "learned_model"

@@ -197,6 +197,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 model = s.modelId,
                 voice = s.modelVoice,
                 instructions = buildSystemPrompt(s.level, s.scenario, s.persona, s.explainLanguage),
+                vadSilenceMs = s.vadSilenceMs,
             )
         } catch (e: Exception) {
             Log.e(TAG, "realtime connect failed", e)

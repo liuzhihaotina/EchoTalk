@@ -71,6 +71,7 @@ class RealtimeClient(private val listener: Listener) {
 
     @Volatile private var voice: String = "Tina"
     @Volatile private var instructions: String = ""
+    @Volatile private var silenceMs: Int = 2500
     @Volatile private var responding = false
     @Volatile private var interrupted = false
 
@@ -80,10 +81,12 @@ class RealtimeClient(private val listener: Listener) {
         model: String,
         voice: String,
         instructions: String,
+        vadSilenceMs: Int = 2500,
     ) {
         val url = realtimeUrl(baseUrl, model)
         this.voice = voice.ifBlank { "Tina" }
         this.instructions = instructions
+        this.silenceMs = vadSilenceMs.coerceIn(200, 6000)
         responding = false
         interrupted = false
         Log.i(TAG, "connecting $url (model=$model)")
@@ -135,7 +138,7 @@ class RealtimeClient(private val listener: Listener) {
                 JSONObject()
                     .put("type", "semantic_vad")
                     .put("threshold", 0.5)
-                    .put("silence_duration_ms", 800),
+                    .put("silence_duration_ms", silenceMs),
             )
             .put(
                 "audio",

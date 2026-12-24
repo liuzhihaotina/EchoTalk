@@ -30,6 +30,7 @@ App 分三层判断模型有没有音频能力：
 默认模型 `qwen3.8-omni-flash-realtime` 走百炼 **Realtime API（WebSocket）**：
 - 点聊天页底部「Start realtime conversation」建立会话，之后直接说话，不用按键
 - 服务端 VAD 自动判断说话起止（`semantic_vad`），AI 自动回复
+- **停顿容忍可调**：设置页 → Realtime voice → Pause tolerance（默认 2.5s，范围 0.5–5s）——想词时停顿不会被当成说完
 - **随时打断**：你一开始说话，App 立即停掉正在播的回复，服务端也会取消当前回复
 - 全双工音频流：麦克风 16kHz PCM 实时上传，模型语音 24kHz PCM 实时播放
 - 双语字幕：你和 AI 说的都会以文字显示在聊天气泡里（服务端转录）
