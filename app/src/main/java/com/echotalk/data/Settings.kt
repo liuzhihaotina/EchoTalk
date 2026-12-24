@@ -41,8 +41,6 @@ data class AppSettings(
     val temperature: Float = 0.7f,
 
     // --- imported endpoints (for flexible switching) ---
-    val savedPresets: String = "",  // JSON array of ConfigPreset
-    val lastImportText: String = "",  // Last pasted content for editing
 
     // --- native audio out (model's own voice) ---
     val modelVoice: String = "Chelsie",
@@ -74,12 +72,6 @@ data class AppSettings(
     val explainLanguage: String = "Chinese",
     val historyTurns: Int = 12,
 
-    // --- vocabulary memory ---
-    val vocabularyEnabled: Boolean = true,
-    val autoExtractVocabulary: Boolean = true,
-    val dailyReviewLimit: Int = 20,
-    val reviewReminderEnabled: Boolean = true,
-
     // --- UX ---
     val replyMode: ReplyMode = ReplyMode.BOTH,
     val autoPlayReply: Boolean = true,
@@ -88,12 +80,6 @@ data class AppSettings(
 
     // --- updates ---
     val autoCheckUpdates: Boolean = true,
-
-    // --- context management ---
-    val contextWindowSize: Int = 0,              // 0 = auto-detect from model
-    val autoCompressThreshold: Float = 0.8f,     // compress at 80% capacity
-    val enableAutoCompress: Boolean = true,
-    val reasoningMode: String = "normal",        // "normal" | "low" | "medium" | "high" | "extended"
 
     // --- learned at runtime, not user facing ---
     val learnedAudioIn: Boolean? = null,
@@ -162,8 +148,6 @@ class SettingsRepository(context: Context) {
             modelId = prefs.getString(K_MODEL_ID, d.modelId)!!,
             capability = prefs.enum(K_CAPABILITY, d.capability),
             temperature = prefs.getFloat(K_TEMPERATURE, d.temperature),
-            savedPresets = prefs.getString(K_SAVED_PRESETS, d.savedPresets)!!,
-            lastImportText = prefs.getString(K_LAST_IMPORT_TEXT, d.lastImportText)!!,
             modelVoice = prefs.getString(K_MODEL_VOICE, d.modelVoice)!!,
             modelPcmSampleRate = prefs.getInt(K_MODEL_PCM_RATE, d.modelPcmSampleRate),
             asrProvider = prefs.enum(K_ASR_PROVIDER, d.asrProvider),
@@ -182,19 +166,11 @@ class SettingsRepository(context: Context) {
             correctionsEnabled = prefs.getBoolean(K_CORRECTIONS, d.correctionsEnabled),
             explainLanguage = prefs.getString(K_EXPLAIN_LANG, d.explainLanguage)!!,
             historyTurns = prefs.getInt(K_HISTORY_TURNS, d.historyTurns),
-            vocabularyEnabled = prefs.getBoolean(K_VOCAB_ENABLED, d.vocabularyEnabled),
-            autoExtractVocabulary = prefs.getBoolean(K_AUTO_EXTRACT_VOCAB, d.autoExtractVocabulary),
-            dailyReviewLimit = prefs.getInt(K_DAILY_REVIEW_LIMIT, d.dailyReviewLimit),
-            reviewReminderEnabled = prefs.getBoolean(K_REVIEW_REMINDER, d.reviewReminderEnabled),
             replyMode = prefs.enum(K_REPLY_MODE, d.replyMode),
             autoPlayReply = prefs.getBoolean(K_AUTO_PLAY, d.autoPlayReply),
             transcribeMyVoice = prefs.getBoolean(K_TRANSCRIBE_MINE, d.transcribeMyVoice),
             hideAssistantTextUntilTapped = prefs.getBoolean(K_HIDE_TEXT, d.hideAssistantTextUntilTapped),
             autoCheckUpdates = prefs.getBoolean(K_AUTO_CHECK_UPDATES, d.autoCheckUpdates),
-            contextWindowSize = prefs.getInt(K_CONTEXT_WINDOW, d.contextWindowSize),
-            autoCompressThreshold = prefs.getFloat(K_AUTO_COMPRESS_THRESHOLD, d.autoCompressThreshold),
-            enableAutoCompress = prefs.getBoolean(K_ENABLE_AUTO_COMPRESS, d.enableAutoCompress),
-            reasoningMode = prefs.getString(K_REASONING_MODE, d.reasoningMode)!!,
             learnedAudioIn = prefs.nullableBool(K_LEARNED_IN),
             learnedAudioOut = prefs.nullableBool(K_LEARNED_OUT),
             learnedForModel = prefs.getString(K_LEARNED_MODEL, d.learnedForModel)!!,
@@ -208,8 +184,6 @@ class SettingsRepository(context: Context) {
             putString(K_MODEL_ID, s.modelId)
             putString(K_CAPABILITY, s.capability.name)
             putFloat(K_TEMPERATURE, s.temperature)
-            putString(K_SAVED_PRESETS, s.savedPresets)
-            putString(K_LAST_IMPORT_TEXT, s.lastImportText)
             putString(K_MODEL_VOICE, s.modelVoice)
             putInt(K_MODEL_PCM_RATE, s.modelPcmSampleRate)
             putString(K_ASR_PROVIDER, s.asrProvider.name)
@@ -228,19 +202,11 @@ class SettingsRepository(context: Context) {
             putBoolean(K_CORRECTIONS, s.correctionsEnabled)
             putString(K_EXPLAIN_LANG, s.explainLanguage)
             putInt(K_HISTORY_TURNS, s.historyTurns)
-            putBoolean(K_VOCAB_ENABLED, s.vocabularyEnabled)
-            putBoolean(K_AUTO_EXTRACT_VOCAB, s.autoExtractVocabulary)
-            putInt(K_DAILY_REVIEW_LIMIT, s.dailyReviewLimit)
-            putBoolean(K_REVIEW_REMINDER, s.reviewReminderEnabled)
             putString(K_REPLY_MODE, s.replyMode.name)
             putBoolean(K_AUTO_PLAY, s.autoPlayReply)
             putBoolean(K_TRANSCRIBE_MINE, s.transcribeMyVoice)
             putBoolean(K_HIDE_TEXT, s.hideAssistantTextUntilTapped)
             putBoolean(K_AUTO_CHECK_UPDATES, s.autoCheckUpdates)
-            putInt(K_CONTEXT_WINDOW, s.contextWindowSize)
-            putFloat(K_AUTO_COMPRESS_THRESHOLD, s.autoCompressThreshold)
-            putBoolean(K_ENABLE_AUTO_COMPRESS, s.enableAutoCompress)
-            putString(K_REASONING_MODE, s.reasoningMode)
             if (s.learnedAudioIn == null) remove(K_LEARNED_IN) else putBoolean(K_LEARNED_IN, s.learnedAudioIn)
             if (s.learnedAudioOut == null) remove(K_LEARNED_OUT) else putBoolean(K_LEARNED_OUT, s.learnedAudioOut)
             putString(K_LEARNED_MODEL, s.learnedForModel)
@@ -261,8 +227,6 @@ class SettingsRepository(context: Context) {
         const val K_MODEL_ID = "model_id"
         const val K_CAPABILITY = "capability"
         const val K_TEMPERATURE = "temperature"
-        const val K_SAVED_PRESETS = "saved_presets"
-        const val K_LAST_IMPORT_TEXT = "last_import_text"
         const val K_MODEL_VOICE = "model_voice"
         const val K_MODEL_PCM_RATE = "model_pcm_rate"
         const val K_ASR_PROVIDER = "asr_provider"
@@ -281,19 +245,11 @@ class SettingsRepository(context: Context) {
         const val K_CORRECTIONS = "corrections"
         const val K_EXPLAIN_LANG = "explain_lang"
         const val K_HISTORY_TURNS = "history_turns"
-        const val K_VOCAB_ENABLED = "vocab_enabled"
-        const val K_AUTO_EXTRACT_VOCAB = "auto_extract_vocab"
-        const val K_DAILY_REVIEW_LIMIT = "daily_review_limit"
-        const val K_REVIEW_REMINDER = "review_reminder"
         const val K_REPLY_MODE = "reply_mode"
         const val K_AUTO_PLAY = "auto_play"
         const val K_TRANSCRIBE_MINE = "transcribe_mine"
         const val K_HIDE_TEXT = "hide_text"
         const val K_AUTO_CHECK_UPDATES = "auto_check_updates"
-        const val K_CONTEXT_WINDOW = "context_window"
-        const val K_AUTO_COMPRESS_THRESHOLD = "auto_compress_threshold"
-        const val K_ENABLE_AUTO_COMPRESS = "enable_auto_compress"
-        const val K_REASONING_MODE = "reasoning_mode"
         const val K_LEARNED_IN = "learned_in"
         const val K_LEARNED_OUT = "learned_out"
         const val K_LEARNED_MODEL = "learned_model"

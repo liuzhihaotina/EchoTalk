@@ -43,7 +43,6 @@ fun SettingsScreen(
     var fetchError by remember { mutableStateOf<String?>(null) }
     var fetchNote by remember { mutableStateOf<String?>(null) }
     var showKey by remember { mutableStateOf(false) }
-    var showBatchImport by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -102,52 +101,6 @@ fun SettingsScreen(
                     },
                     label = { Text("硅基流动默认") },
                 )
-                
-                AssistChip(
-                    onClick = { showBatchImport = true },
-                    label = { Text("批量导入") },
-                )
-            }
-            
-            // Show saved presets for quick switching
-            val savedPresets = remember(settings.savedPresets) {
-                ConfigPreset.listFromJson(settings.savedPresets)
-            }
-            if (savedPresets.isNotEmpty()) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.small,
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            "已保存的配置方案 (点击切换)",
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        savedPresets.forEach { preset ->
-                            val isCurrent = settings.baseUrl.trimEnd('/') == preset.endpoint.baseUrl.trimEnd('/') &&
-                                          settings.apiKey == preset.endpoint.apiKey &&
-                                          settings.modelId == preset.modelId &&
-                                          settings.capability == preset.capability
-                            FilterChip(
-                                selected = isCurrent,
-                                onClick = {
-                                    if (!isCurrent) {
-                                        onUpdate(settings.applyingPreset(preset))
-                                    }
-                                },
-                                label = { Text(preset.name) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "点击『批量导入』可添加新配置或重新选择模型",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
             }
 
             OutlinedTextField(
@@ -432,41 +385,6 @@ fun SettingsScreen(
             )
 
             HorizontalDivider()
-            SectionTitle("Vocabulary Learning")
-            
-            SwitchRow(
-                title = "Enable vocabulary tracking",
-                subtitle = "Track and review words from conversations",
-                checked = settings.vocabularyEnabled,
-                onCheckedChange = { onUpdate(settings.copy(vocabularyEnabled = it)) },
-            )
-            
-            if (settings.vocabularyEnabled) {
-                SwitchRow(
-                    title = "Auto-extract vocabulary",
-                    subtitle = "Automatically identify and save new words from conversations. Costs one extra request per turn.",
-                    checked = settings.autoExtractVocabulary,
-                    onCheckedChange = { onUpdate(settings.copy(autoExtractVocabulary = it)) },
-                )
-                
-                SliderRow(
-                    label = "Daily review limit (${settings.dailyReviewLimit} words)",
-                    value = settings.dailyReviewLimit.toFloat(),
-                    range = 5f..50f,
-                    steps = 8,
-                    display = { "${it.toInt()}" },
-                    onChange = { onUpdate(settings.copy(dailyReviewLimit = it.toInt())) },
-                )
-                
-                SwitchRow(
-                    title = "Review reminders",
-                    subtitle = "Get notified when words need review",
-                    checked = settings.reviewReminderEnabled,
-                    onCheckedChange = { onUpdate(settings.copy(reviewReminderEnabled = it)) },
-                )
-            }
-
-            HorizontalDivider()
             SectionTitle("Playback")
 
             SwitchRow(
@@ -554,18 +472,6 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(24.dp))
         }
-    }
-    
-    // Batch import dialog
-    if (showBatchImport) {
-        BatchImportDialog(
-            currentSettings = settings,
-            onDismiss = { showBatchImport = false },
-            onApply = { selection, endpoints, presetName, importText ->
-                onUpdate(settings.applying(selection, endpoints, presetName, importText))
-                showBatchImport = false
-            },
-        )
     }
 }
 

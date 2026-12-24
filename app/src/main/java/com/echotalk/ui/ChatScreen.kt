@@ -10,14 +10,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Compress
-import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Mic
@@ -27,8 +22,6 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TipsAndUpdates
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.Book
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,16 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import com.echotalk.data.ChatMessage
 import com.echotalk.data.MessageRole
 import com.echotalk.data.ReplyMode
@@ -69,20 +57,11 @@ fun ChatScreen(
     val status by vm.status.collectAsState()
     val amplitude by vm.recordingAmplitude.collectAsState()
     val playingId by vm.audioPlayer.playingId.collectAsState()
-    val tokenUsage by vm.tokenUsage.collectAsState()
-    val sessions by vm.availableSessions.collectAsState()
 
     var textInput by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val error = vmError ?: playError
-    
-    var showTokenDetails by remember { mutableStateOf(false) }
-    var showSessionManager by remember { mutableStateOf(false) }
-    var showVocabulary by remember { mutableStateOf(false) }
-    
-    val availableReasoningModes = remember(settings.modelId) { vm.getAvailableReasoningModes() }
-    val currentReasoningMode = vm.getCurrentReasoningMode()
 
     LaunchedEffect(messages.size, streamingText) {
         val target = messages.size + if (streamingText.isNotBlank()) 1 else 0
@@ -95,32 +74,8 @@ fun ChatScreen(
             TopAppBar(
                 title = {},
                 actions = {
-                    // Token usage indicator — always clickable to view details & compress
-                    TokenUsageIndicator(
-                        usage = tokenUsage,
-                        onCompress = { showTokenDetails = true },
-                        alwaysClickable = true,
-                    )
-                    
-                    // Reasoning mode selector (if supported)
-                    if (availableReasoningModes.size > 1) {
-                        ReasoningModeSelector(
-                            currentMode = currentReasoningMode,
-                            availableModes = availableReasoningModes,
-                            onModeSelect = { mode ->
-                                vm.updateSettings { it.copy(reasoningMode = mode.apiValue ?: "normal") }
-                            },
-                        )
-                    }
-                    
                     IconButton(onClick = { vm.newConversation() }) {
                         Icon(Icons.Default.Refresh, "New conversation")
-                    }
-                    IconButton(onClick = { showSessionManager = true }) {
-                        Icon(Icons.Default.History, "Sessions")
-                    }
-                    IconButton(onClick = { showVocabulary = true }) {
-                        Icon(Icons.Default.Book, "Vocabulary")
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Default.Settings, "Settings")
@@ -228,75 +183,6 @@ fun ChatScreen(
                     },
                     onMicRelease = { vm.onMicRelease() },
                 )
-            }
-        }
-        
-        // Token usage detail dialog
-        if (showTokenDetails) {
-            AlertDialog(
-                onDismissRequest = { showTokenDetails = false },
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                TokenUsageCard(
-                    usage = tokenUsage,
-                    onCompress = {
-                        scope.launch {
-                            vm.compressContext()
-                            showTokenDetails = false
-                        }
-                    },
-                    onDismiss = { showTokenDetails = false },
-                )
-            }
-        }
-        
-        // Session manager sheet
-        if (showSessionManager) {
-            SessionManagerSheet(
-                sessions = sessions,
-                currentSessionId = vm.currentSessionId.collectAsState().value,
-                onLoadSession = { sessionId ->
-                    scope.launch {
-                        vm.loadSession(sessionId)
-                        showSessionManager = false
-                    }
-                },
-                onDeleteSession = { sessionId ->
-                    scope.launch {
-                        vm.deleteSession(sessionId)
-                    }
-                },
-                onSaveCurrentSession = { title ->
-                    scope.launch {
-                        vm.saveCurrentSession(title)
-                    }
-                },
-                onNewSession = {
-                    vm.newConversation()
-                    showSessionManager = false
-                },
-                onDismiss = { showSessionManager = false },
-            )
-        }
-        
-        // Vocabulary management
-        if (showVocabulary) {
-            androidx.compose.ui.window.Dialog(
-                onDismissRequest = { showVocabulary = false },
-                properties = DialogProperties(
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false
-                )
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    VocabularyNavigator(
-                        vm = vm,
-                        onDismiss = { showVocabulary = false }
-                    )
-                }
             }
         }
     }
