@@ -1,8 +1,8 @@
 # EchoTalk · 英语口语陪练 App
 
-一个安卓端的英语口语练习应用。你自己填 LLM 的 baseurl / API key / model ID，可以说话也可以打字，AI 可以用文字回你、也可以直接说话给你听。
+一个安卓端的英语口语练习应用。默认用阿里云百炼的实时语音模型 `qwen3.8-omni-flash-realtime`（WebSocket 全双工），你自己在设置里填 API Key 就能开始对话。
 
-**当前状态：精简版，专注英语对话练习。** 核心功能：多模态语音对话、模型能力自动降级、对话自动保存、自动更新。
+**当前状态：精简版，专注英语对话练习。** 核心功能：实时语音对话（默认）、普通多模态对话（兼容其他模型）、模型能力自动降级、对话自动保存、自动更新。
 
 ---
 
@@ -26,7 +26,17 @@ App 分三层判断模型有没有音频能力：
 
 ## 功能
 
-### 语音对话
+### 实时语音对话（默认）
+默认模型 `qwen3.8-omni-flash-realtime` 走百炼 **Realtime API（WebSocket）**：
+- 点聊天页底部「Start realtime conversation」建立会话，之后直接说话，不用按键
+- 服务端 VAD 自动判断说话起止（`semantic_vad`），AI 自动回复
+- **随时打断**：你一开始说话，App 立即停掉正在播的回复，服务端也会取消当前回复
+- 全双工音频流：麦克风 16kHz PCM 实时上传，模型语音 24kHz PCM 实时播放
+- 双语字幕：你和 AI 说的都会以文字显示在聊天气泡里（服务端转录）
+- 音频格式、VAD、转录模型在 `RealtimeClient.kt` 的 `session.update` 里配置
+
+### 语音对话（普通模型，chat/completions）
+用于不支持 Realtime API 的模型（如硅基流动的 `Qwen/Qwen2.5-Omni-7B`）：
 - 按住麦克风录音（16kHz 单声道 WAV），松手发送
 - 键盘上方一排 chip 切换回复方式：Text / Voice / Both，每轮都能换，不用进设置
 - 可以回放自己的录音（"Hear myself"），练发音的时候挺有用
@@ -73,16 +83,27 @@ App 分三层判断模型有没有音频能力：
 ### 首次配置
 1. 安装 APK，授予麦克风权限
 2. 首次打开会进入设置页（必须先配置 API）
-3. 点「硅基流动默认」一键填好默认值，然后填你的 API Key（也可以手动填自己的 Base URL / Model ID）
-4. 点「Fetch available models」拉取模型列表，下拉选一个
-5. 返回聊天页开始练习
+3. 默认已填好百炼实时的 Base URL / Model ID / Voice，**只需填你的百炼 API Key**（工作空间 key，`sk-ws-` 开头）
+4. 返回聊天页，点底部的「Start realtime conversation」开始说话
+5. 想用别的服务：点「硅基流动默认」或手动改 Base URL / Model ID（此时走普通 chat/completions 流程）
 
 ### 典型使用流程
 ```
-[启动] → [按住麦克风说话] → [AI 语音回复] → [回放/看批改]
+[启动] → [点 Start realtime conversation] → [直接说话] → [AI 语音回复] → [可随时打断]
         ↓
     [设置里选场景、水平、人设]
 ```
+
+### 百炼实时默认配置（已内置）
+
+| 项目 | 值 |
+|---|---|
+| Base URL | `https://ws-lvpecbcqo3dp5bjg.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`（业务空间地址） |
+| Model ID | `qwen3.8-omni-flash-realtime` |
+| Voice | `Tina`（可选 Tina / Cindy / Raymond / Zane ...） |
+| WebSocket | `wss://{host}/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime`（由 Base URL 自动推导） |
+
+API Key 是自己填的百炼工作空间 key；`qwen3.8-omni-flash-realtime` 必须用绑定业务空间的地址。
 
 ### 硅基流动推荐配置
 
@@ -119,10 +140,13 @@ app/src/main/java/com/echotalk/
 ├── net/
 │   ├── Http.kt                  OkHttp 客户端，ApiException
 │   ├── LlmClient.kt             chat/completions，SSE 流式
+│   ├── RealtimeClient.kt        百炼 Realtime API WebSocket 客户端（VAD/打断/音频流）
 │   └── AsrTts.kt                audio/transcriptions + audio/speech
 ├── audio/
 │   ├── WavRecorder.kt           AudioRecord 录音，WAV 封装
 │   ├── AudioPlayer.kt           MediaPlayer 播放
+│   ├── PcmStreamRecorder.kt     实时对话：16kHz PCM 流式麦克风采集
+│   ├── PcmPlayer.kt             实时对话：24kHz PCM 流式播放（支持打断清空）
 │   └── DeviceSpeech.kt          系统 ASR / TTS 兜底
 ├── update/
 │   ├── UpdateChecker.kt         检查 GitHub Releases、下载 APK、拉起安装器

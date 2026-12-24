@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import com.echotalk.audio.AudioPlayer
 import com.echotalk.audio.DeviceAsr
 import com.echotalk.audio.DeviceTts
+import com.echotalk.audio.PcmPlayer
+import com.echotalk.audio.PcmStreamRecorder
 import com.echotalk.audio.WavRecorder
 import com.echotalk.audio.ensurePlayableAudio
 import com.echotalk.data.*
@@ -62,6 +64,93 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _streamingText = MutableStateFlow("")
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
+    // ---------------- realtime WebSocket voice (Qwen-Omni-Realtime) ----------------
+
+    private val pcmPlayer = PcmPlayer(24000)
+    private val streamRecorder = PcmStreamRecorder()
+
+    private val _realtimeActive = MutableStateFlow(false)
+    val realtimeActive: StateFlow<Boolean> = _realtimeActive.asStateFlow()
+
+    private val _realtimeConnecting = MutableStateFlow(false)
+    val realtimeConnecting: StateFlow<Boolean> = _realtimeConnecting.asStateFlow()
+
+    val realtimeAmplitude: StateFlow<Float> = streamRecorder.amplitude
+
+    @Volatile private var realtimeClosing = false
+
+    private val realtimeClient: RealtimeClient = RealtimeClient(object : RealtimeClient.Listener {
+        @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+        override fun onReady() {
+            _realtimeConnecting.value = false
+            _realtimeActive.value = true
+            _status.value = null
+            try {
+                pcmPlayer.start()
+                streamRecorder.start { chunk -> realtimeClient.appendAudio(chunk) }
+            } catch (e: Exception) {
+                Log.e(TAG, "realtime audio start failed", e)
+                _error.value = "Cannot start mic/playback: ${e.message}"
+                stopRealtime()
+            }
+        }
+
+        override fun onUserTranscript(text: String) {
+            val msg = ChatMessage(role = MessageRole.USER, text = text, spokeAudio = true)
+            _messages.value = _messages.value + msg
+            val s = settings.value
+            if (s.correctionsEnabled && text.isNotBlank()) launchCorrection(msg.id, text, s)
+        }
+
+        override fun onAssistantDelta(delta: String) {
+            _streamingText.value = _streamingText.value + delta
+        }
+
+        override fun onAssistantDone(text: String) {
+            val finalText = text.trim()
+            if (finalText.isEmpty()) return
+            _messages.value = _messages.value + ChatMessage(
+                role = MessageRole.ASSISTANT,
+                text = finalText,
+            )
+            _streamingText.value = ""
+        }
+
+        override fun onAudio(pcm: ByteArray) {
+            pcmPlayer.write(pcm)
+        }
+
+        override fun onSpeechStarted() {
+            // Barge-in: stop the model's audio immediately; the server cancels the response.
+            pcmPlayer.interrupt()
+        }
+
+        override fun onResponseStarted() { }
+
+        override fun onResponseDone() {
+            // Fallback when no transcript.done event arrived: keep whatever streamed.
+            val leftover = _streamingText.value.trim()
+            if (leftover.isNotEmpty()) {
+                _messages.value = _messages.value + ChatMessage(
+                    role = MessageRole.ASSISTANT,
+                    text = leftover,
+                )
+            }
+            _streamingText.value = ""
+        }
+
+        override fun onClosed(reason: String?) {
+            cleanupRealtime()
+            if (!realtimeClosing && reason != null) {
+                _error.value = "Realtime connection closed: $reason"
+            }
+        }
+
+        override fun onError(message: String) {
+            _error.value = "Realtime error: $message"
+        }
+    })
+
     init {
         // Restore the previous conversation, then auto-save whenever it changes.
         viewModelScope.launch {
@@ -85,6 +174,52 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = settingsRepo.update(transform)
+
+    // ---------------- realtime voice conversation ----------------
+
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+    fun startRealtime() {
+        if (_realtimeActive.value || _realtimeConnecting.value) return
+        val s = settings.value
+        if (!s.isConfigured) {
+            _error.value = "Fill in the API key in Settings first."
+            return
+        }
+        realtimeClosing = false
+        _error.value = null
+        _streamingText.value = ""
+        _realtimeConnecting.value = true
+        _status.value = "Connecting\u2026"
+        try {
+            realtimeClient.connect(
+                baseUrl = s.baseUrl,
+                apiKey = s.apiKey,
+                model = s.modelId,
+                voice = s.modelVoice,
+                instructions = buildSystemPrompt(s.level, s.scenario, s.persona, s.explainLanguage),
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "realtime connect failed", e)
+            _realtimeConnecting.value = false
+            _status.value = null
+            _error.value = "Realtime connect failed: ${e.message}"
+        }
+    }
+
+    fun stopRealtime() {
+        realtimeClosing = true
+        realtimeClient.close()
+        cleanupRealtime()
+    }
+
+    private fun cleanupRealtime() {
+        streamRecorder.stop()
+        pcmPlayer.stop()
+        _realtimeActive.value = false
+        _realtimeConnecting.value = false
+        _status.value = null
+        _streamingText.value = ""
+    }
 
     // ---------------- text input ----------------
 
@@ -419,11 +554,14 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private fun launchCorrection(messageId: String, userText: String, s: AppSettings) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                // Realtime models live on the WebSocket API only; use the sibling chat
+                // model (same family, minus the "-realtime" suffix) for the side call.
+                val model = if (s.usesRealtimeApi) s.modelId.removeSuffix("-realtime") else s.modelId
                 val result = LlmClient.complete(
                     LlmRequest(
                         baseUrl = s.baseUrl,
                         apiKey = s.apiKey,
-                        model = s.modelId,
+                        model = model,
                         messages = listOf(
                             LlmMessage("user", buildCorrectionPrompt(userText, s.level, s.explainLanguage))
                         ),
@@ -452,6 +590,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newConversation() {
+        if (_realtimeActive.value || _realtimeConnecting.value) stopRealtime()
         audioPlayer.stop()
         _messages.value = emptyList()
         _error.value = null
@@ -461,6 +600,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         super.onCleared()
+        stopRealtime()
         audioPlayer.stop()
         recorder.cancel()
         runCatching { deviceTts.shutdown() }

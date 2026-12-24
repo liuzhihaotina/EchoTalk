@@ -57,6 +57,10 @@ fun ChatScreen(
     val status by vm.status.collectAsState()
     val amplitude by vm.recordingAmplitude.collectAsState()
     val playingId by vm.audioPlayer.playingId.collectAsState()
+    val realtimeActive by vm.realtimeActive.collectAsState()
+    val realtimeConnecting by vm.realtimeConnecting.collectAsState()
+    val realtimeAmplitude by vm.realtimeAmplitude.collectAsState()
+    val realtimeMode = settings.usesRealtimeApi
 
     var textInput by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -107,7 +111,7 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (messages.isEmpty() && streamingText.isBlank()) {
-                        item { EmptyState(settings.scenario) }
+                        item { EmptyState(settings.scenario, realtimeMode) }
                     }
 
                     items(messages, key = { it.id }) { msg ->
@@ -159,30 +163,42 @@ fun ChatScreen(
                     }
                 }
 
-                if (recording) {
-                    RecordingBar(
-                        amplitude = amplitude,
-                        holdToTalk = vm.voiceInputMode() == VoiceInputMode.HOLD_TO_RECORD,
-                        onCancel = { vm.cancelRecording() },
+                if (realtimeMode) {
+                    RealtimeBar(
+                        active = realtimeActive,
+                        connecting = realtimeConnecting,
+                        amplitude = realtimeAmplitude,
+                        onStart = @SuppressLint("MissingPermission") {
+                            if (micPermissionGranted) vm.startRealtime() else onRequestMicPermission()
+                        },
+                        onStop = { vm.stopRealtime() },
+                    )
+                } else {
+                    if (recording) {
+                        RecordingBar(
+                            amplitude = amplitude,
+                            holdToTalk = vm.voiceInputMode() == VoiceInputMode.HOLD_TO_RECORD,
+                            onCancel = { vm.cancelRecording() },
+                        )
+                    }
+
+                    InputBar(
+                        text = textInput,
+                        onTextChange = { textInput = it },
+                        replyMode = settings.replyMode,
+                        onReplyModeChange = { mode -> vm.updateSettings { it.copy(replyMode = mode) } },
+                        enabled = !thinking && !recording,
+                        recording = recording,
+                        onSend = {
+                            vm.sendMessage(textInput)
+                            textInput = ""
+                        },
+                        onMicPress = @SuppressLint("MissingPermission") {
+                            if (micPermissionGranted) vm.onMicPress() else onRequestMicPermission()
+                        },
+                        onMicRelease = { vm.onMicRelease() },
                     )
                 }
-
-                InputBar(
-                    text = textInput,
-                    onTextChange = { textInput = it },
-                    replyMode = settings.replyMode,
-                    onReplyModeChange = { mode -> vm.updateSettings { it.copy(replyMode = mode) } },
-                    enabled = !thinking && !recording,
-                    recording = recording,
-                    onSend = {
-                        vm.sendMessage(textInput)
-                        textInput = ""
-                    },
-                    onMicPress = @SuppressLint("MissingPermission") {
-                        if (micPermissionGranted) vm.onMicPress() else onRequestMicPermission()
-                    },
-                    onMicRelease = { vm.onMicRelease() },
-                )
             }
         }
     }
@@ -201,7 +217,7 @@ private fun ScenarioBar(scenario: String) {
 }
 
 @Composable
-private fun EmptyState(scenario: String) {
+private fun EmptyState(scenario: String, realtime: Boolean = false) {
     Column(
         Modifier
             .fillMaxWidth()
@@ -218,14 +234,87 @@ private fun EmptyState(scenario: String) {
         Text("Let's practice English", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
         Text(
-            if (scenario.isBlank() || scenario == "Free talk")
-                "Hold the mic and say hello, or type a message."
-            else
-                "Hold the mic and start the \"$scenario\" conversation.",
+            when {
+                realtime && (scenario.isBlank() || scenario == "Free talk") ->
+                    "Tap Start and say hello."
+                realtime -> "Tap Start and begin the \"$scenario\" conversation."
+                scenario.isBlank() || scenario == "Free talk" ->
+                    "Hold the mic and say hello, or type a message."
+                else -> "Hold the mic and start the \"$scenario\" conversation."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+private fun RealtimeBar(
+    active: Boolean,
+    connecting: Boolean,
+    amplitude: Float,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            when {
+                connecting -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Connecting\u2026", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+                active -> {
+                    val pulse by animateFloatAsState(
+                        targetValue = 1f + amplitude.coerceIn(0f, 0.3f) * 2.5f,
+                        label = "rtPulse",
+                    )
+                    Text(
+                        "Live \u2014 just speak. Tap to end.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FilledIconButton(
+                        onClick = onStop,
+                        modifier = Modifier.size(64.dp),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Icon(
+                            Icons.Default.Stop,
+                            "End realtime conversation",
+                            modifier = Modifier.size(28.dp).scale(pulse),
+                        )
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = onStart,
+                        modifier = Modifier.fillMaxWidth().height(52.dp),
+                    ) {
+                        Icon(Icons.Default.Mic, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Start realtime conversation")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Full-duplex voice over WebSocket. Speak naturally \u2014 it listens, replies, and you can interrupt it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
     }
 }
 

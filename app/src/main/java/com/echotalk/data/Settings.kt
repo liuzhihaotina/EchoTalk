@@ -34,16 +34,14 @@ enum class Level { BEGINNER, INTERMEDIATE, ADVANCED }
 
 data class AppSettings(
     // --- LLM endpoint ---
-    val baseUrl: String = "https://api.siliconflow.cn/v1",
+    val baseUrl: String = BAILIAN_REALTIME_BASE_URL,
     val apiKey: String = "",
-    val modelId: String = "Qwen/Qwen2.5-Omni-7B",
+    val modelId: String = BAILIAN_REALTIME_MODEL,
     val capability: AudioCapability = AudioCapability.AUTO,
     val temperature: Float = 0.7f,
 
-    // --- imported endpoints (for flexible switching) ---
-
     // --- native audio out (model's own voice) ---
-    val modelVoice: String = "Chelsie",
+    val modelVoice: String = BAILIAN_REALTIME_VOICE,
     /**
      * Sample rate to assume when the model streams bare PCM16 instead of a WAV container.
      * Qwen-Omni style endpoints use 24000. Wrong value = chipmunk or slow-motion voice.
@@ -88,6 +86,9 @@ data class AppSettings(
 ) {
     val isConfigured: Boolean get() = apiKey.isNotBlank() && modelId.isNotBlank() && baseUrl.isNotBlank()
 
+    /** Realtime models (e.g. qwen3.8-omni-flash-realtime) talk over the WebSocket Realtime API. */
+    val usesRealtimeApi: Boolean get() = isRealtimeModel(modelId)
+
     fun effectiveAsrBaseUrl() = asrBaseUrl.ifBlank { baseUrl }
     fun effectiveAsrKey() = asrApiKey.ifBlank { apiKey }
     fun effectiveTtsBaseUrl() = ttsBaseUrl.ifBlank { baseUrl }
@@ -109,6 +110,15 @@ data class AppSettings(
     }
 
     companion object {
+        /** Default endpoint: Alibaba Bailian workspace-scoped compatible-mode URL. */
+        const val BAILIAN_REALTIME_BASE_URL =
+            "https://ws-lvpecbcqo3dp5bjg.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+        const val BAILIAN_REALTIME_MODEL = "qwen3.8-omni-flash-realtime"
+        const val BAILIAN_REALTIME_VOICE = "Tina"
+
+        fun isRealtimeModel(modelId: String): Boolean =
+            modelId.contains("realtime", ignoreCase = true)
+
         /**
          * Best-effort guess from the model id. Anything wrong here self-corrects:
          * the first failed audio request flips the learned flag.

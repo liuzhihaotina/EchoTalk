@@ -101,13 +101,27 @@ fun SettingsScreen(
                     },
                     label = { Text("硅基流动默认") },
                 )
+                AssistChip(
+                    onClick = {
+                        onUpdate(
+                            settings.copy(
+                                baseUrl = AppSettings.BAILIAN_REALTIME_BASE_URL,
+                                modelId = AppSettings.BAILIAN_REALTIME_MODEL,
+                                modelVoice = AppSettings.BAILIAN_REALTIME_VOICE,
+                                capability = AudioCapability.AUTO,
+                                learnedForModel = "",
+                            )
+                        )
+                    },
+                    label = { Text("百炼实时默认") },
+                )
             }
 
             OutlinedTextField(
                 value = settings.baseUrl,
                 onValueChange = { onUpdate(settings.copy(baseUrl = it)) },
                 label = { Text("Base URL") },
-                supportingText = { Text("OpenAI-compatible root, e.g. https://api.siliconflow.cn/v1") },
+                supportingText = { Text("OpenAI-compatible root. Bailian workspace URL (default) or e.g. https://api.siliconflow.cn/v1") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
@@ -198,127 +212,148 @@ fun SettingsScreen(
                 Text("Could not load models: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
 
-            HorizontalDivider()
-            SectionTitle("Audio routing")
-            Text(
-                "Auto uses the model's own voice when it has one, and falls back to ASR/TTS otherwise. " +
-                    "It also self-corrects when the server rejects audio.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            val realtime = settings.usesRealtimeApi
 
-            DropdownField(
-                label = "Model audio capability",
-                value = settings.capability.label(),
-                options = AudioCapability.entries.map { it.label() },
-                onSelect = { picked ->
-                    val cap = AudioCapability.entries.first { it.label() == picked }
-                    onUpdate(settings.copy(capability = cap, learnedForModel = ""))
-                },
-            )
+            if (!realtime) {
+                HorizontalDivider()
+                SectionTitle("Audio routing")
+                Text(
+                    "Auto uses the model's own voice when it has one, and falls back to ASR/TTS otherwise. " +
+                        "It also self-corrects when the server rejects audio.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
 
-            val cap = settings.resolvedCapability()
-            Text(
-                "Active: ${cap.label()}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
+                DropdownField(
+                    label = "Model audio capability",
+                    value = settings.capability.label(),
+                    options = AudioCapability.entries.map { it.label() },
+                    onSelect = { picked ->
+                        val cap = AudioCapability.entries.first { it.label() == picked }
+                        onUpdate(settings.copy(capability = cap, learnedForModel = ""))
+                    },
+                )
 
-            if (cap.makesAudioOut) {
+                val cap = settings.resolvedCapability()
+                Text(
+                    "Active: ${cap.label()}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                if (cap.makesAudioOut) {
+                    OutlinedTextField(
+                        value = settings.modelVoice,
+                        onValueChange = { onUpdate(settings.copy(modelVoice = it)) },
+                        label = { Text("Model voice") },
+                        supportingText = { Text("Qwen-Omni: Chelsie or Ethan") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    OutlinedTextField(
+                        value = settings.modelPcmSampleRate.toString(),
+                        onValueChange = { raw ->
+                            raw.filter { it.isDigit() }.take(6).toIntOrNull()?.let {
+                                onUpdate(settings.copy(modelPcmSampleRate = it))
+                            }
+                        },
+                        label = { Text("Raw PCM sample rate") },
+                        supportingText = { Text("Only used if the voice sounds too fast or slow. Qwen-Omni: 24000") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                HorizontalDivider()
+                SectionTitle("Speech to text (fallback)")
+
+                SegmentedRow(
+                    options = AsrProvider.entries.map { it.name.lowercase().replaceFirstChar(Char::titlecase) },
+                    selectedIndex = AsrProvider.entries.indexOf(settings.asrProvider),
+                    onSelect = { onUpdate(settings.copy(asrProvider = AsrProvider.entries[it])) },
+                )
+
+                if (settings.asrProvider == AsrProvider.SERVER) {
+                    OutlinedTextField(
+                        value = settings.asrModel,
+                        onValueChange = { onUpdate(settings.copy(asrModel = it)) },
+                        label = { Text("ASR model") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = settings.asrBaseUrl,
+                        onValueChange = { onUpdate(settings.copy(asrBaseUrl = it)) },
+                        label = { Text("ASR base URL (optional)") },
+                        supportingText = { Text("Blank = same as the model endpoint") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    Text(
+                        "Uses the phone's recognizer. Works offline on most devices, but there is no recording to replay.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                HorizontalDivider()
+                SectionTitle("Text to speech (fallback)")
+
+                SegmentedRow(
+                    options = TtsProvider.entries.map { it.name.lowercase().replaceFirstChar(Char::titlecase) },
+                    selectedIndex = TtsProvider.entries.indexOf(settings.ttsProvider),
+                    onSelect = { onUpdate(settings.copy(ttsProvider = TtsProvider.entries[it])) },
+                )
+
+                if (settings.ttsProvider == TtsProvider.SERVER) {
+                    OutlinedTextField(
+                        value = settings.ttsModel,
+                        onValueChange = { onUpdate(settings.copy(ttsModel = it)) },
+                        label = { Text("TTS model") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = settings.ttsVoice,
+                        onValueChange = { onUpdate(settings.copy(ttsVoice = it)) },
+                        label = { Text("TTS voice") },
+                        supportingText = { Text("CosyVoice2 format: model:voice, e.g. FunAudioLLM/CosyVoice2-0.5B:alex") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SliderRow(
+                        label = "Speaking speed",
+                        value = settings.ttsSpeed,
+                        range = 0.5f..1.5f,
+                        display = { String.format("%.2fx", it) },
+                        onChange = { onUpdate(settings.copy(ttsSpeed = it)) },
+                    )
+                } else {
+                    Text(
+                        "Uses the phone's TTS engine. Plays immediately; replay is not available.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                HorizontalDivider()
+                SectionTitle("Realtime voice")
+                Text(
+                    "This model talks over a WebSocket (server VAD, barge-in). " +
+                        "ASR/TTS settings below are not used.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 OutlinedTextField(
                     value = settings.modelVoice,
                     onValueChange = { onUpdate(settings.copy(modelVoice = it)) },
-                    label = { Text("Model voice") },
-                    supportingText = { Text("Qwen-Omni: Chelsie or Ethan") },
+                    label = { Text("Voice") },
+                    supportingText = { Text("Bailian Qwen3.8-Omni voices: Tina (default), Cindy, Raymond, Zane, ...") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                )
-
-                OutlinedTextField(
-                    value = settings.modelPcmSampleRate.toString(),
-                    onValueChange = { raw ->
-                        raw.filter { it.isDigit() }.take(6).toIntOrNull()?.let {
-                            onUpdate(settings.copy(modelPcmSampleRate = it))
-                        }
-                    },
-                    label = { Text("Raw PCM sample rate") },
-                    supportingText = { Text("Only used if the voice sounds too fast or slow. Qwen-Omni: 24000") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            HorizontalDivider()
-            SectionTitle("Speech to text (fallback)")
-
-            SegmentedRow(
-                options = AsrProvider.entries.map { it.name.lowercase().replaceFirstChar(Char::titlecase) },
-                selectedIndex = AsrProvider.entries.indexOf(settings.asrProvider),
-                onSelect = { onUpdate(settings.copy(asrProvider = AsrProvider.entries[it])) },
-            )
-
-            if (settings.asrProvider == AsrProvider.SERVER) {
-                OutlinedTextField(
-                    value = settings.asrModel,
-                    onValueChange = { onUpdate(settings.copy(asrModel = it)) },
-                    label = { Text("ASR model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = settings.asrBaseUrl,
-                    onValueChange = { onUpdate(settings.copy(asrBaseUrl = it)) },
-                    label = { Text("ASR base URL (optional)") },
-                    supportingText = { Text("Blank = same as the model endpoint") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Text(
-                    "Uses the phone's recognizer. Works offline on most devices, but there is no recording to replay.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            HorizontalDivider()
-            SectionTitle("Text to speech (fallback)")
-
-            SegmentedRow(
-                options = TtsProvider.entries.map { it.name.lowercase().replaceFirstChar(Char::titlecase) },
-                selectedIndex = TtsProvider.entries.indexOf(settings.ttsProvider),
-                onSelect = { onUpdate(settings.copy(ttsProvider = TtsProvider.entries[it])) },
-            )
-
-            if (settings.ttsProvider == TtsProvider.SERVER) {
-                OutlinedTextField(
-                    value = settings.ttsModel,
-                    onValueChange = { onUpdate(settings.copy(ttsModel = it)) },
-                    label = { Text("TTS model") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = settings.ttsVoice,
-                    onValueChange = { onUpdate(settings.copy(ttsVoice = it)) },
-                    label = { Text("TTS voice") },
-                    supportingText = { Text("CosyVoice2 format: model:voice, e.g. FunAudioLLM/CosyVoice2-0.5B:alex") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                SliderRow(
-                    label = "Speaking speed",
-                    value = settings.ttsSpeed,
-                    range = 0.5f..1.5f,
-                    display = { String.format("%.2fx", it) },
-                    onChange = { onUpdate(settings.copy(ttsSpeed = it)) },
-                )
-            } else {
-                Text(
-                    "Uses the phone's TTS engine. Plays immediately; replay is not available.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -367,39 +402,44 @@ fun SettingsScreen(
                 )
             }
 
-            SliderRow(
-                label = "Creativity (temperature)",
-                value = settings.temperature,
-                range = 0f..1.5f,
-                display = { String.format("%.2f", it) },
-                onChange = { onUpdate(settings.copy(temperature = it)) },
-            )
+            if (!realtime) {
+                SliderRow(
+                    label = "Creativity (temperature)",
+                    value = settings.temperature,
+                    range = 0f..1.5f,
+                    display = { String.format("%.2f", it) },
+                    onChange = { onUpdate(settings.copy(temperature = it)) },
+                )
 
-            SliderRow(
-                label = "History kept (${settings.historyTurns} messages)",
-                value = settings.historyTurns.toFloat(),
-                range = 2f..30f,
-                steps = 13,
-                display = { "${it.toInt()}" },
-                onChange = { onUpdate(settings.copy(historyTurns = it.toInt())) },
-            )
+                SliderRow(
+                    label = "History kept (${settings.historyTurns} messages)",
+                    value = settings.historyTurns.toFloat(),
+                    range = 2f..30f,
+                    steps = 13,
+                    display = { "${it.toInt()}" },
+                    onChange = { onUpdate(settings.copy(historyTurns = it.toInt())) },
+                )
+            }
 
-            HorizontalDivider()
-            SectionTitle("Playback")
+            if (!realtime) {
+                HorizontalDivider()
+                SectionTitle("Playback")
 
-            SwitchRow(
-                title = "Auto-play replies",
-                subtitle = "Speak the answer as soon as it arrives.",
-                checked = settings.autoPlayReply,
-                onCheckedChange = { onUpdate(settings.copy(autoPlayReply = it)) },
-            )
+                SwitchRow(
+                    title = "Auto-play replies",
+                    subtitle = "Speak the answer as soon as it arrives.",
+                    checked = settings.autoPlayReply,
+                    onCheckedChange = { onUpdate(settings.copy(autoPlayReply = it)) },
+                )
 
-            SwitchRow(
-                title = "Transcribe my voice",
-                subtitle = "Shows what you said when the model listens to the audio directly. Adds one ASR call.",
-                checked = settings.transcribeMyVoice,
-                onCheckedChange = { onUpdate(settings.copy(transcribeMyVoice = it)) },
-            )
+                SwitchRow(
+                    title = "Transcribe my voice",
+                    subtitle = "Shows what you said when the model listens to the audio directly. Adds one ASR call.",
+                    checked = settings.transcribeMyVoice,
+                    onCheckedChange = { onUpdate(settings.copy(transcribeMyVoice = it)) },
+                )
+
+            }
 
             Text(
                 "The API key is stored in app-private storage without encryption. Fine for personal use; " +
